@@ -69,6 +69,15 @@ func TestPullChildrenPullsOnlyMainRepositoriesBehindUpstream(t *testing.T) {
 	}
 }
 
+func TestPullChildrenReportsBrokenRepository(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, "broken/.git", "gitdir: missing")
+	output, err := PullChildren(context.Background(), root, nil)
+	if err != nil || !strings.Contains(output, "0 skipped, 1 failed") || !strings.Contains(output, "broken: ERROR") {
+		t.Fatalf("broken repository = (%q, %v)", output, err)
+	}
+}
+
 func TestPullChildrenSkipsDetachedHead(t *testing.T) {
 	root := t.TempDir()
 	repository := filepath.Join(root, "detached")

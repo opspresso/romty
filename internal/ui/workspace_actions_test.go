@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/opspresso/romty/internal/gitrepo"
 	"github.com/opspresso/romty/internal/model"
+	"github.com/opspresso/romty/internal/testutil"
 )
 
 // alphaWorkspaceSnapshot holds one workspace, alpha, with tabs.
@@ -122,9 +125,13 @@ func TestWorkspacePullLeavesPaletteUsableAndRetainsResult(t *testing.T) {
 		t.Fatal("duplicate pull started")
 	}
 	send(&value, key(tea.KeyF8, ""))
+	value.palette.index = workspaceActionIndexFor(t, value, workspaceRemoveAction)
 	send(&value, gitActionMsg{path: workspace.Path, action: gitPullAction, output: "Already up to date."})
 	if value.modal != workspaceActionsModal {
 		t.Fatal("completion interrupted workspace actions")
+	}
+	if value.workspaceActionChoices()[value.palette.index].action != workspaceRemoveAction {
+		t.Fatal("completion moved the palette selection")
 	}
 	send(&value, key('r', "r"))
 	if value.modal != gitActionsModal || value.gitRun.output != "Already up to date." {
@@ -132,7 +139,58 @@ func TestWorkspacePullLeavesPaletteUsableAndRetainsResult(t *testing.T) {
 	}
 	send(&value, key(tea.KeyEnter, ""))
 	if value.modal != workspaceActionsModal || value.gitRun.complete {
-		t.Fatalf("Git result returned to modal %v with complete=%v, want workspace actions", value.modal, value.pullRun.complete)
+		t.Fatalf("Git result returned to modal %v with complete=%v, want workspace actions", value.modal, value.gitRun.complete)
+	}
+}
+
+func TestBackgroundPullUpdatesWorktreeWhilePaletteIsOpen(t *testing.T) {
+	for _, shortcut := range []string{"p", "v"} {
+		t.Run(shortcut, func(t *testing.T) {
+			base := t.TempDir()
+			source := filepath.Join(base, "source")
+			root := filepath.Join(base, "projects")
+			workspacePath := filepath.Join(root, "alpha")
+			testutil.RunGit(t, "init", "--initial-branch=main", source)
+			testutil.WriteFile(t, source, "file", "old")
+			testutil.RunGit(t, "-C", source, "add", "file")
+			testutil.RunGit(t, "-C", source, "commit", "-m", "initial")
+			testutil.RunGit(t, "clone", source, workspacePath)
+			testutil.WriteFile(t, source, "file", "updated")
+			testutil.RunGit(t, "-C", source, "commit", "-am", "update")
+
+			snapshot, _ := alphaWorkspaceSnapshot(nil)
+			snapshot.Roots[0].Root.Path = root
+			snapshot.Roots[0].Directories[0].Workspace.Path = workspacePath
+			value := newDashboard(&fakeBackend{}, snapshot)
+			value.agentAnimationPending = true // An outstanding tick keeps the command under test separate.
+			value.gitStates = repositoryStates(snapshot.Roots[0].Directories)
+			if shortcut == "p" {
+				value.setNavigation(1)
+			} else {
+				value.setNavigation(0)
+			}
+			send(&value, key(tea.KeyF8, ""))
+			command := send(&value, key(rune(shortcut[0]), shortcut))
+			defer value.pullRun.stop()
+			if command == nil || value.modal != noModal {
+				t.Fatal("pull did not start in background")
+			}
+			send(&value, key(tea.KeyF8, ""))
+			for value.pullRun.pending {
+				if command == nil {
+					t.Fatal("pull stopped before completion")
+				}
+				command = send(&value, command())
+			}
+			if value.modal != workspaceActionsModal {
+				t.Fatal("pull interrupted open palette")
+			}
+			send(&value, key('r', "r"))
+			data, err := os.ReadFile(filepath.Join(workspacePath, "file"))
+			if err != nil || string(data) != "updated" || value.modal != gitActionsModal || value.gitRun.err != "" || value.gitRun.output == "" {
+				t.Fatalf("pull result = %q, %v, modal %v, output %q, error %q", data, err, value.modal, value.gitRun.output, value.gitRun.err)
+			}
+		})
 	}
 }
 

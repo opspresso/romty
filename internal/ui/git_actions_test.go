@@ -224,7 +224,7 @@ func TestDashboardHoldsGitActionModalWhileCommandRuns(t *testing.T) {
 	value := newDashboard(&fakeBackend{}, model.Snapshot{})
 	value.modal = gitActionsModal
 	value.gitRun.pending = true
-	value.gitRun.action = gitPullAction
+	value.gitRun.action = gitFetchAction
 	cancelled := false
 	value.gitRun.cancel = func() { cancelled = true }
 

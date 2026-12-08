@@ -119,9 +119,9 @@ func pullChild(ctx context.Context, path string) pullOutcome {
 	case branch != pullChildrenBranch:
 		return pullOutcome{status: pullSkipped, reason: "on " + branch}
 	}
-	if _, found, err := readReference(ctx, path, "rev-parse", "--verify", "--quiet", "@{upstream}"); err != nil {
+	if upstream, _, err := readReference(ctx, path, "for-each-ref", "--format=%(upstream)", "refs/heads/"+branch); err != nil {
 		return pullOutcome{err: fmt.Errorf("read upstream: %w", err)}
-	} else if !found {
+	} else if upstream == "" {
 		return pullOutcome{status: pullSkipped, reason: "no upstream"}
 	}
 	if output, err := Run(ctx, path, ActionFetch); err != nil {
@@ -144,15 +144,14 @@ func pullChild(ctx context.Context, path string) pullOutcome {
 	return pullOutcome{status: pullPulled, output: output}
 }
 
-// readReference runs a local git query. found is false when git exits with a
-// status, which these queries use to say the reference does not exist; err is
-// any other failure, such as a timeout.
+// readReference runs a local git query. found is false when git exits with status 1
+// (symbolic-ref uses this for detached HEAD). Other failures remain errors.
 func readReference(ctx context.Context, path string, arguments ...string) (string, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	output, err := stdout(ctx, path, readEnvironment, arguments...)
 	var exit *exec.ExitError
-	if errors.As(err, &exit) && ctx.Err() == nil {
+	if errors.As(err, &exit) && exit.ExitCode() == 1 && ctx.Err() == nil {
 		return "", false, nil
 	}
 	if err != nil {

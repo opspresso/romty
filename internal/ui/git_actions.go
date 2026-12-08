@@ -213,14 +213,25 @@ func (m dashboard) handleGitActionResult(message gitActionMsg) (tea.Model, tea.C
 	if !run.pending || message.path != run.target.Path || message.action != run.action {
 		return m, nil
 	}
+	// The result entry appears above removal. Keep the highlighted command
+	// stable when the user already has this workspace's palette open.
+	keepRemovalSelected := false
+	if background && m.modal == workspaceActionsModal && m.palette.target.workspace.Path == message.path && !m.palette.sessionChoice {
+		choices := m.workspaceActionChoices()
+		keepRemovalSelected = m.palette.index == len(choices)-1
+	}
 	run.pending = false
 	run.stop()
 	run.complete = true
 	run.output = message.output
+	if keepRemovalSelected {
+		m.palette.index++
+		m.ensureWorkspaceActionVisible()
+	}
 	if message.err != nil {
 		run.err = message.err.Error()
 	}
-	if background {
+	if background && (m.errorMessage == "" || m.noticeMessage || m.errorFrom == gitError) {
 		label := run.action.String() + " in " + display.Text(run.target.Name)
 		if run.err != "" {
 			m.setError(gitError, label+" failed: "+display.Text(run.err))
