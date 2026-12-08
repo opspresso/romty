@@ -131,7 +131,7 @@ func (m dashboard) requestPending() bool {
 }
 
 func (m dashboard) hasPendingActivity() bool {
-	return m.requestPending() || m.tabPending || m.tabClosePending != "" || m.restorePending ||
+	return m.pullRun.pending || m.requestPending() || m.tabPending || m.tabClosePending != "" || m.restorePending ||
 		m.modal == browseModal && m.browse.loading
 }
 

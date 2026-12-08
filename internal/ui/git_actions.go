@@ -114,7 +114,11 @@ func (m dashboard) startGitAction() (tea.Model, tea.Cmd) {
 	if m.gitRun.pending || m.gitRun.complete || m.gitRun.target.Path == "" {
 		return m, nil
 	}
-	if gitActionChoices[m.gitRun.index] == gitSwitchAction {
+	action := gitActionChoices[m.gitRun.index]
+	if action == gitPullAction && m.pullRun.pending {
+		return m.pullAlreadyRunning()
+	}
+	if action == gitSwitchAction {
 		// A switch needs a branch, so it opens the picker rather than run.
 		target, ok := m.workspaceItem(m.gitRun.target.Path)
 		if !ok {
@@ -124,15 +128,19 @@ func (m dashboard) startGitAction() (tea.Model, tea.Cmd) {
 		}
 		return m.openBranchPicker(target)
 	}
-	m.gitRun.action = gitActionChoices[m.gitRun.index]
+	m.gitRun.action = action
 	m.gitRun.pending = true
 	m.gitRun.output = ""
 	m.gitRun.err = ""
 	m.gitRun.offset = 0
 	path := m.gitRun.target.Path
-	action := m.gitRun.action
 	ctx, cancel := context.WithCancel(context.Background())
 	m.gitRun.cancel = cancel
+	if action == gitPullAction {
+		m.pullRun = m.gitRun
+		m.gitRun = gitActionRun{}
+		m.modal = noModal
+	}
 	return m, func() tea.Msg {
 		output, err := gitrepo.Run(ctx, path, action)
 		return gitActionMsg{path: path, action: action, output: output, err: err}
@@ -147,16 +155,25 @@ type pullChildrenProgressMsg struct {
 	updates      <-chan tea.Msg
 }
 
+func (m dashboard) pullAlreadyRunning() (tea.Model, tea.Cmd) {
+	m.modal = noModal
+	m.setNotice(gitError, "Pull already running in "+display.Text(m.pullRun.target.Name))
+	return m, nil
+}
+
 func (m dashboard) startRootPull(target navItem) (tea.Model, tea.Cmd) {
+	if m.pullRun.pending {
+		return m.pullAlreadyRunning()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m.modal = gitActionsModal
-	m.gitRun = gitActionRun{target: target.workspace, action: gitrepo.ActionPullChildren,
+	m.modal = noModal
+	m.pullRun = gitActionRun{target: target.workspace, action: gitrepo.ActionPullChildren,
 		returnTo: workspaceActionsModal, pending: true, cancel: cancel}
 	m.clearAnyError()
 	path := target.workspace.Path
 	// The pull reports each repository as it starts. The channel carries those
 	// reports and then the result; a send gives up once the run is cancelled,
-	// so a closed modal never leaves the goroutine blocked. Closing the channel
+	// so quitting the TUI never leaves the goroutine blocked. Closing the channel
 	// releases a wait left pending by a cancelled run.
 	updates := make(chan tea.Msg)
 	send := func(message tea.Msg) {
@@ -180,33 +197,50 @@ func waitForRootPull(updates <-chan tea.Msg) tea.Cmd {
 }
 
 func (m dashboard) handleRootPullProgress(message pullChildrenProgressMsg) (tea.Model, tea.Cmd) {
-	if !m.gitRun.pending || message.path != m.gitRun.target.Path || m.gitRun.action != gitrepo.ActionPullChildren {
+	if !m.pullRun.pending || message.path != m.pullRun.target.Path || m.pullRun.action != gitrepo.ActionPullChildren {
 		return m, nil
 	}
-	m.gitRun.progress = fmt.Sprintf("%s (%d/%d)", message.name, message.index, message.total)
+	m.pullRun.progress = fmt.Sprintf("%s (%d/%d)", message.name, message.index, message.total)
 	return m, waitForRootPull(message.updates)
 }
 
 func (m dashboard) handleGitActionResult(message gitActionMsg) (tea.Model, tea.Cmd) {
-	if message.path != m.gitRun.target.Path || message.action != m.gitRun.action {
+	run := &m.gitRun
+	background := message.action == gitPullAction || message.action == gitrepo.ActionPullChildren
+	if background {
+		run = &m.pullRun
+	}
+	if !run.pending || message.path != run.target.Path || message.action != run.action {
 		return m, nil
 	}
-	m.gitRun.pending = false
-	m.cancelGitAction()
-	m.gitRun.complete = true
-	m.gitRun.output = message.output
+	run.pending = false
+	run.stop()
+	run.complete = true
+	run.output = message.output
 	if message.err != nil {
-		m.gitRun.err = message.err.Error()
+		run.err = message.err.Error()
+	}
+	if background {
+		label := run.action.String() + " in " + display.Text(run.target.Name)
+		if run.err != "" {
+			m.setError(gitError, label+" failed: "+display.Text(run.err))
+		} else {
+			summary := "completed"
+			if run.action == gitrepo.ActionPullChildren {
+				summary, _, _ = strings.Cut(run.output, "\n")
+			}
+			m.setNotice(gitError, label+" · "+display.Text(summary))
+		}
 	}
 	return m, m.readGitStatus(false, false)
 }
 
-func (m *dashboard) cancelGitAction() {
-	if m.gitRun.cancel == nil {
+func (run *gitActionRun) stop() {
+	if run.cancel == nil {
 		return
 	}
-	m.gitRun.cancel()
-	m.gitRun.cancel = nil
+	run.cancel()
+	run.cancel = nil
 }
 
 func (m dashboard) resetGitActionResult() dashboard {
@@ -287,14 +321,10 @@ func (m dashboard) renderGitActionsModal(maximum, height int) []string {
 	target := m.styles.modalStrong.Render(display.Text(m.gitRun.target.Name)) +
 		m.styles.empty.Render("  "+display.Text(m.gitRun.target.Path))
 	if m.gitRun.pending {
-		running := "Running…"
-		if m.gitRun.progress != "" {
-			running = "Pulling " + display.Text(m.gitRun.progress) + "…"
-		}
 		return modalBoxFit(m.styles, minimumModalWidth, maximum, "Git · "+m.gitRun.action.String(),
 			target,
 			"",
-			m.styles.modalBody.Render(running),
+			m.styles.modalBody.Render("Running…"),
 			"",
 		)
 	}

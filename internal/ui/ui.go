@@ -859,7 +859,8 @@ func (m dashboard) quit() (tea.Model, tea.Cmd) {
 	if m.events != nil {
 		_ = m.events.Close()
 	}
-	m.cancelGitAction()
+	m.gitRun.stop()
+	m.pullRun.stop()
 	m.closeTerminal()
 	m.result.Quit = true
 	return m, tea.Quit

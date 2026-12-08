@@ -101,7 +101,7 @@ func TestWorkspaceActionsExposeEveryGitOperationDirectly(t *testing.T) {
 	}
 }
 
-func TestWorkspaceActionsRunAGitOperationAndReturnToThePalette(t *testing.T) {
+func TestWorkspacePullLeavesPaletteUsableAndRetainsResult(t *testing.T) {
 	snapshot, workspace := alphaWorkspaceSnapshot(nil)
 	value := newDashboard(&fakeBackend{}, snapshot)
 	value.gitStates = map[string]gitrepo.State{workspace.Path: {Branch: "main"}}
@@ -109,18 +109,30 @@ func TestWorkspaceActionsRunAGitOperationAndReturnToThePalette(t *testing.T) {
 	// The letter the palette shows beside Pull runs it.
 	send(&value, key(tea.KeyF8, ""))
 	command := send(&value, key('p', "p"))
-	if command == nil || value.modal != gitActionsModal || !value.gitRun.pending || value.gitRun.action != gitPullAction ||
-		value.gitRun.target.Path != workspace.Path {
+	if command == nil || value.modal != noModal || !value.pullRun.pending || value.pullRun.action != gitPullAction ||
+		value.pullRun.target.Path != workspace.Path {
 		t.Fatalf("Git pull = (command %v, modal %v, pending %v, action %v, target %q)",
-			command, value.modal, value.gitRun.pending, value.gitRun.action, value.gitRun.target.Path)
+			command, value.modal, value.pullRun.pending, value.pullRun.action, value.pullRun.target.Path)
 	}
-	value.cancelGitAction()
-	value.gitRun.pending = false
-	value.gitRun.complete = true
-	value.gitRun.output = "Already up to date."
+	send(&value, key(tea.KeyF8, ""))
+	if value.modal != workspaceActionsModal {
+		t.Fatal("pending pull blocked workspace actions")
+	}
+	if duplicate := send(&value, key('p', "p")); duplicate != nil || !value.pullRun.pending {
+		t.Fatal("duplicate pull started")
+	}
+	send(&value, key(tea.KeyF8, ""))
+	send(&value, gitActionMsg{path: workspace.Path, action: gitPullAction, output: "Already up to date."})
+	if value.modal != workspaceActionsModal {
+		t.Fatal("completion interrupted workspace actions")
+	}
+	send(&value, key('r', "r"))
+	if value.modal != gitActionsModal || value.gitRun.output != "Already up to date." {
+		t.Fatal("missing pull result")
+	}
 	send(&value, key(tea.KeyEnter, ""))
 	if value.modal != workspaceActionsModal || value.gitRun.complete {
-		t.Fatalf("Git result returned to modal %v with complete=%v, want workspace actions", value.modal, value.gitRun.complete)
+		t.Fatalf("Git result returned to modal %v with complete=%v, want workspace actions", value.modal, value.pullRun.complete)
 	}
 }
 
@@ -129,10 +141,10 @@ func TestRootActionsRunPullChildrenWithoutRootGit(t *testing.T) {
 	value.setNavigation(0)
 	send(&value, key(tea.KeyF8, ""))
 	command := send(&value, key('v', "v"))
-	if command == nil || value.modal != gitActionsModal || !value.gitRun.pending || value.gitRun.action != gitrepo.ActionPullChildren || value.gitRun.target.Path != projectsRoot.Path {
-		t.Fatalf("root pull = (command %v, modal %v, run %+v)", command, value.modal, value.gitRun)
+	if command == nil || value.modal != noModal || !value.pullRun.pending || value.pullRun.action != gitrepo.ActionPullChildren || value.pullRun.target.Path != projectsRoot.Path {
+		t.Fatalf("root pull = (command %v, modal %v, run %+v)", command, value.modal, value.pullRun)
 	}
-	value.cancelGitAction()
+	value.pullRun.stop()
 }
 
 func TestRootPullShowsTheRepositoryInProgress(t *testing.T) {
@@ -140,11 +152,11 @@ func TestRootPullShowsTheRepositoryInProgress(t *testing.T) {
 	value.setNavigation(0)
 	send(&value, key(tea.KeyF8, ""))
 	send(&value, key('v', "v"))
-	value.cancelGitAction()
+	value.pullRun.stop()
 	updates := make(chan tea.Msg, 1)
 	command := send(&value, pullChildrenProgressMsg{path: projectsRoot.Path, name: "alpha", index: 2, total: 5, updates: updates})
 	rendered := ansi.Strip(value.render())
-	if !strings.Contains(rendered, "Pulling alpha (2/5)…") || !strings.Contains(rendered, "Pull child repositories in projects · alpha (2/5)") {
+	if !strings.Contains(rendered, "Pull child repositories in projects · alpha (2/5)") {
 		t.Fatalf("root pull progress is not shown:\n%s", rendered)
 	}
 	result := gitActionMsg{path: projectsRoot.Path, action: gitrepo.ActionPullChildren, output: "done"}
@@ -153,8 +165,8 @@ func TestRootPullShowsTheRepositoryInProgress(t *testing.T) {
 		t.Fatal("progress did not wait for the next root pull update")
 	}
 	send(&value, result)
-	if value.gitRun.pending || !value.gitRun.complete || value.gitRun.output != "done" {
-		t.Fatalf("root pull result = %+v", value.gitRun)
+	if value.pullRun.pending || !value.pullRun.complete || value.pullRun.output != "done" {
+		t.Fatalf("root pull result = %+v", value.pullRun)
 	}
 }
 

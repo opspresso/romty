@@ -180,12 +180,12 @@ func TestDashboardClicksAndScrollsGitActions(t *testing.T) {
 	value.gitRun.target = model.Workspace{Name: "alpha", Path: "/projects/alpha"}
 	left, top := value.modalGeometry(value.width, value.dimensions().bodyHeight).contentOrigin()
 
-	command := send(&value, tea.MouseClickMsg{X: left + 2, Y: top + 4, Button: tea.MouseLeft})
-	if value.gitRun.index != 2 || !value.gitRun.pending || command == nil {
+	command := send(&value, tea.MouseClickMsg{X: left + 2, Y: top + 3, Button: tea.MouseLeft})
+	if value.gitRun.index != 1 || !value.gitRun.pending || command == nil {
 		t.Fatalf("Git action click = (index %d, pending %v, command %v)",
 			value.gitRun.index, value.gitRun.pending, command)
 	}
-	value.cancelGitAction()
+	value.gitRun.stop()
 	value.gitRun.pending = false
 	value.gitRun.complete = true
 	value.gitRun.output = strings.Join([]string{"one", "two", "three", "four", "five", "six", "seven"}, "\n")
