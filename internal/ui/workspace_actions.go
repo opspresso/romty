@@ -27,6 +27,7 @@ const (
 	// workspaceGitAction runs the Git action the choice names.
 	workspaceGitAction
 	workspacePullChildrenAction
+	workspacePullResultAction
 	workspaceRemoveAction
 )
 
@@ -205,6 +206,9 @@ func (m dashboard) workspaceActionChoices() []workspaceActionChoice {
 				action: workspacePullChildrenAction, label: "Pull child repositories", group: workspaceGitGroup, key: "v",
 			})
 		}
+	}
+	if m.pullRun.complete && m.pullRun.target.Path == target.workspace.Path {
+		choices = append(choices, workspaceActionChoice{action: workspacePullResultAction, label: "Last pull result", group: workspaceGitGroup, key: "r"})
 	}
 	remove := workspaceActionChoice{
 		action: workspaceRemoveAction, label: "Delete workspace", group: workspaceDestructiveGroup,
@@ -417,6 +421,11 @@ func (m dashboard) runWorkspaceAction(choice workspaceActionChoice) (tea.Model, 
 		return m.startWorkspaceGitAction(choice.git, target)
 	case workspacePullChildrenAction:
 		return m.startRootPull(target)
+	case workspacePullResultAction:
+		m.gitRun = m.pullRun
+		m.gitRun.returnTo = workspaceActionsModal
+		m.modal = gitActionsModal
+		return m, nil
 	case workspaceRemoveAction:
 		return m.confirmRemoveSelection(target)
 	default:

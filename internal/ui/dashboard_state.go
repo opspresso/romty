@@ -183,5 +183,6 @@ type gitViewState struct {
 	gitStates    map[string]gitrepo.State
 	gitFetchedAt time.Time
 	gitRun       gitActionRun
+	pullRun      gitActionRun
 	fileView     fileViewState
 }

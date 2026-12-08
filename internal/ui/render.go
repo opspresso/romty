@@ -397,11 +397,14 @@ func (m dashboard) renderStatus(width, bodyHeight int) []string {
 			shortcut{key: "Enter", description: "run"},
 			shortcut{key: "Esc", description: "cancel"},
 		)
+	case m.modal == noModal && m.pullRun.pending:
+		activity := m.pullRun.action.String() + " in " + display.Text(m.pullRun.target.Name)
+		if m.pullRun.progress != "" {
+			activity += " · " + display.Text(m.pullRun.progress)
+		}
+		status = m.renderActivityStatus("RUNNING", activity, width)
 	case m.modal == gitActionsModal && m.gitRun.pending:
 		activity := m.gitRun.action.String() + " in " + display.Text(m.gitRun.target.Name)
-		if m.gitRun.progress != "" {
-			activity += " · " + display.Text(m.gitRun.progress)
-		}
 		status = m.renderActivityStatus("RUNNING", activity, width)
 	case m.modal == gitActionsModal && m.gitRun.complete:
 		shortcuts := []shortcut{
