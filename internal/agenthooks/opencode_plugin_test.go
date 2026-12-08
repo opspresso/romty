@@ -71,7 +71,8 @@ func runPluginHarness(t *testing.T, api string, want int) []map[string]string {
 	if err := os.Mkdir(reportsDirectory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	romty := filepath.Join(directory, "romty")
+	// Exercise JSON string escaping in the generated module and argv-based spawning.
+	romty := filepath.Join(directory, "romty \"quoted\" \\ path")
 	// One file per report, renamed into place once complete: detached
 	// reporters run concurrently.
 	script := "#!/bin/sh\ncat > '" + directory + "'/partial.$$ && mv '" + directory + "'/partial.$$ '" + reportsDirectory + "'/report.$$\n"
