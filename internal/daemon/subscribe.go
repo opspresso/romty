@@ -37,7 +37,8 @@ type subscriptions struct {
 	statuses map[string]model.AgentStatus
 	git      map[string]model.GitState
 	// refresh asks the publisher to read Git now; true also fetches.
-	refresh chan bool
+	refreshMu sync.Mutex
+	refresh   chan bool
 }
 
 func newSubscriptions() *subscriptions {
@@ -50,9 +51,12 @@ func (s *subscriptions) count() int {
 	return len(s.members)
 }
 
-// requestRefresh asks for a Git read without waiting for it. A fetch
-// request is not lost to a pending plain one.
+// requestRefresh queues a Git read without waiting for the publisher.
 func (s *subscriptions) requestRefresh(fetch bool) {
+	// Keep another sender from filling the slot between drain and retry.
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+
 	select {
 	case s.refresh <- fetch:
 	default:
